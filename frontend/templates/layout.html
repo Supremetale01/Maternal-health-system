@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="app-shell">
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="sidebar-brand">
+      <span class="icon"> </span>
+      <div>
+        <div class="name">MamaGuide</div>
+        <div class="tagline">Maternal Health System</div>
+      </div>
+    </div>
+
+    <nav class="sidebar-nav">
+      <div class="nav-label">Main</div>
+      <a href="/dashboard" class="nav-item {% if active_page == 'dashboard' %}active{% endif %}">
+        <span class="nav-icon"></span> Dashboard
+      </a>
+
+      <div class="nav-label">Features</div>
+      <a href="/chat" class="nav-item {% if active_page == 'chat' %}active{% endif %}">
+        <span class="nav-icon"></span> AI Guidance Chat
+      </a>
+      <a href="/triage" class="nav-item {% if active_page == 'triage' %}active{% endif %}">
+        <span class="nav-icon"></span> Symptom Triage
+      </a>
+      <a href="/wellness" class="nav-item {% if active_page == 'wellness' %}active{% endif %}">
+        <span class="nav-icon"></span> Nutrition & Wellness
+      </a>
+
+      <div class="nav-label">Account</div>
+      <a href="/profile" class="nav-item {% if active_page == 'profile' %}active{% endif %}">
+        <span class="nav-icon"></span> My Profile
+      </a>
+      <a href="/logout" class="nav-item">
+        <span class="nav-icon"></span> Sign Out
+      </a>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="user-card">
+        <div class="user-avatar">{{ user.full_name[0].upper() }}</div>
+        <div>
+          <div class="user-name">{{ user.full_name.split()[0] }}</div>
+          <div class="user-stage">
+            {% if user.is_postpartum == 'yes' %}
+              Postpartum
+            {% elif user.pregnancy_week %}
+              Week {{ user.pregnancy_week }}
+            {% else %}
+              Pregnant
+            {% endif %}
+          </div>
+        </div>
+      </div>
+    </div>
+  </aside>
+   <!-- Mobile bottom nav -->
+  <nav style="display:none;" id="mobile-nav">
+    <a href="/dashboard">Home</a>
+    <a href="/chat">Chat</a>
+    <a href="/triage">Triage</a>
+    <a href="/wellness">Wellness</a>
+    <a href="/profile">Profile</a>
+  </nav>
+
+  <style>
+  @media (max-width: 768px) {
+    #mobile-nav {
+      display: flex !important;
+      position: fixed;
+      bottom: 0; left: 0; right: 0;
+      background: var(--white);
+      border-top: 1px solid var(--border);
+      z-index: 999;
+      justify-content: space-around;
+      padding: .6rem 0 .8rem;
+    }
+    #mobile-nav a {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      font-size: .72rem;
+      font-weight: 600;
+      color: var(--muted);
+      text-decoration: none;
+      padding: .25rem .5rem;
+    }
+    #mobile-nav a:hover { color: var(--rose); }
+    .main-content { padding-bottom: 5rem !important; }
+  }
+  </style>
+  <!-- Main content -->
+  <main class="main-content">
+    {% block content %}{% endblock %}
+  </main>
+</div>
+{% endblock %}

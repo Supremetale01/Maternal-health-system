@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}Create Account — MamaGuide{% endblock %}
+{% block body %}
+<div class="auth-wrap">
+  <div class="auth-panel">
+    <div class="brand-icon"> </div>
+    <h1>MamaGuide</h1>
+    <p>Create your profile so we can give you personalised care every step of the way.</p>
+  </div>
+  <div class="auth-form-side">
+    <h2>Create account</h2>
+    <p class="sub">Fill in your details to get started</p>
+
+    {% if error %}
+    <div class="alert alert-error">{{ error }}</div>
+    {% endif %}
+
+    <form method="POST" action="/register">
+      <div class="form-group">
+        <label>Full Name</label>
+        <input type="text" name="full_name" required placeholder="e.g. Amaka Okafor" />
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label>Email Address</label>
+          <input type="email" name="email" required placeholder="you@example.com" />
+        </div>
+        <div class="form-group">
+          <label>Age</label>
+          <input type="number" name="age" required min="14" max="60" placeholder="e.g. 28" />
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label>Password</label>
+        <input type="password" name="password" required placeholder="Min. 6 characters" minlength="6" />
+      </div>
+
+      <div class="form-group">
+        <label>Current Status</label>
+        <select name="is_postpartum" id="status-select" required onchange="toggleStatus(this.value)">
+          <option value="">— Select —</option>
+          <option value="no">Currently Pregnant</option>
+          <option value="yes">Postpartum (after birth)</option>
+        </select>
+      </div>
+
+      <div id="pregnancy-fields" style="display:none">
+        <div class="form-group">
+          <label>Pregnancy Week</label>
+          <input type="number" name="pregnancy_week" min="1" max="42" placeholder="e.g. 24" />
+        </div>
+      </div>
+
+      <div id="postpartum-fields" style="display:none">
+        <div class="form-group">
+          <label>Birth Method</label>
+          <select name="birth_method">
+            <option value="">— Select —</option>
+            <option value="natural">Natural / Vaginal</option>
+            <option value="cesarean">Caesarean Section (C-Section)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label>Pre-existing Conditions (optional)</label>
+        <input type="text" name="pre_existing_conditions" placeholder="e.g. hypertension, diabetes, sickle cell" />
+      </div>
+
+      <button type="submit" class="btn btn-primary">Create Account</button>
+    </form>
+
+    <div class="auth-link">
+      Already have an account? <a href="/login">Sign in</a>
+    </div>
+  </div>
+</div>
+
+<script>
+function toggleStatus(value) {
+  document.getElementById('pregnancy-fields').style.display = value === 'no' ? 'block' : 'none';
+  document.getElementById('postpartum-fields').style.display = value === 'yes' ? 'block' : 'none';
+}
+</script>
+{% endblock %}

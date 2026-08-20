@@ -1,0 +1,330 @@
+{% extends "layout.html" %}
+{% set active_page = 'triage' %}
+{% block title %}Symptom Triage — MamaGuide{% endblock %}
+
+{% block content %}
+<h1 class="page-title">Symptom Triage</h1>
+<p class="page-sub">Select all symptoms you are currently experiencing and the AI will assess how urgent they are.</p>
+
+<div class="triage-grid">
+  <!-- Left: Checklist -->
+  <div>
+    <div class="card">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem;flex-wrap:wrap;gap:.75rem;">
+        <div>
+          <div class="card-title" style="margin-bottom:0;">Select Your Symptoms</div>
+          <div class="selected-count" id="selected-count">0 symptoms selected</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:.75rem;">
+          <select id="provider-select" style="border:1.5px solid var(--border);border-radius:8px;padding:.4rem .75rem;font-family:inherit;font-size:.85rem;">
+            <option value="gemini">Gemini AI</option>
+            <option value="claude">Claude AI</option>
+          </select>
+          <button class="btn btn-primary" onclick="runTriage()">Assess</button>
+        </div>
+      </div>
+
+      <form id="triage-form">
+        {% for group, symptoms in symptom_groups.items() %}
+        <div class="symptom-group">
+          <div class="symptom-group-title">{{ group }}</div>
+          {% for symptom in symptoms %}
+          <label class="symptom-item">
+            <input type="checkbox" name="symptoms" value="{{ symptom }}" onchange="updateCount(this)" />
+            {{ symptom }}
+          </label>
+          {% endfor %}
+        </div>
+        {% endfor %}
+      </form>
+
+      <div style="margin-top:1rem;">
+        <button class="btn btn-outline btn-sm" onclick="clearAll()">Clear All</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right: Result + Hospital + History -->
+  <div>
+
+    <!-- Loading -->
+    <div id="loading-box" style="display:none;" class="card">
+      <div style="text-align:center;padding:1.5rem 0;">
+        <div style="width:32px;height:32px;border:3px solid var(--rose-light);border-top-color:var(--rose);border-radius:50%;animation:spin .7s linear infinite;margin:0 auto 1rem;"></div>
+        <p style="color:var(--muted);">Analysing your symptoms...</p>
+      </div>
+    </div>
+
+    <!-- Result -->
+    <div id="result-box" style="display:none;" class="card"></div>
+
+    <!-- Hospital Finder — only shown on emergency -->
+    <div id="hospital-section" style="display:none;margin-top:1.25rem;">
+      <div class="card" style="border:2px solid var(--red);">
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:.75rem;margin-bottom:1rem;">
+          <div>
+            <div style="font-weight:700;font-size:1rem;color:var(--red);">Find Nearest Hospital</div>
+            <div style="font-size:.82rem;color:var(--muted);margin-top:.2rem;">Locate hospitals and clinics near you right now</div>
+          </div>
+          <button onclick="findHospitals()" id="find-btn"
+            style="background:var(--red);color:white;border:none;border-radius:8px;padding:.65rem 1.25rem;font-family:inherit;font-size:.9rem;font-weight:700;cursor:pointer;white-space:nowrap;">
+            Find Hospitals Now
+          </button>
+        </div>
+
+        <div id="hospital-loading" style="display:none;text-align:center;padding:1rem 0;">
+          <div style="width:24px;height:24px;border:3px solid #fdecea;border-top-color:var(--red);border-radius:50%;animation:spin .7s linear infinite;margin:0 auto .5rem;"></div>
+          <p style="font-size:.85rem;color:var(--muted);">Getting your location and finding hospitals...</p>
+        </div>
+
+        <div id="hospital-error" style="display:none;"></div>
+
+        <div id="hospital-list" style="display:none;">
+          <div style="font-size:.82rem;color:var(--muted);margin-bottom:.75rem;" id="hospital-subtitle"></div>
+          <div id="hospital-items"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- History -->
+    <div class="card" style="margin-top:1.25rem;">
+      <div class="card-title">Past Triage Checks</div>
+      {% if records %}
+      <div class="history-list">
+        {% for r in records %}
+        <div class="history-item">
+          <div class="history-item-header">
+            <span class="severity-badge {{ r.severity }}">{{ r.severity }}</span>
+            <span class="history-date">{{ r.created_at.strftime('%d %b %Y, %H:%M') }} · {{ r.ai_provider }}</span>
+          </div>
+          <div style="font-size:.82rem;color:var(--muted);margin-top:.35rem;">
+            {% set syms = r.symptoms | fromjson %}
+            {{ syms[:3] | join(', ') }}{% if syms | length > 3 %} +{{ syms | length - 3 }} more{% endif %}
+          </div>
+          <details style="margin-top:.5rem;">
+            <summary style="font-size:.82rem;cursor:pointer;color:var(--rose);">View assessment</summary>
+            <div style="margin-top:.5rem;font-size:.85rem;line-height:1.65;white-space:pre-wrap;">{{ r.ai_assessment }}</div>
+          </details>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p style="color:var(--muted);font-size:.88rem;">No triage history yet.</p>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<script>
+let selectedCount = 0;
+
+function updateCount(checkbox) {
+  const label = checkbox.closest('.symptom-item');
+  if (checkbox.checked) { selectedCount++; label.classList.add('checked'); }
+  else { selectedCount--; label.classList.remove('checked'); }
+  document.getElementById('selected-count').textContent =
+    selectedCount + ' symptom' + (selectedCount !== 1 ? 's' : '') + ' selected';
+}
+
+function clearAll() {
+  document.querySelectorAll('#triage-form input[type="checkbox"]').forEach(cb => {
+    cb.checked = false;
+    cb.closest('.symptom-item').classList.remove('checked');
+  });
+  selectedCount = 0;
+  document.getElementById('selected-count').textContent = '0 symptoms selected';
+  document.getElementById('result-box').style.display = 'none';
+  document.getElementById('hospital-section').style.display = 'none';
+  document.getElementById('loading-box').style.display = 'none';
+}
+
+async function runTriage() {
+  const checked = document.querySelectorAll('#triage-form input[type="checkbox"]:checked');
+  if (checked.length === 0) {
+    alert('Please select at least one symptom before assessing.');
+    return;
+  }
+
+  const formData = new FormData();
+  checked.forEach(cb => formData.append('symptoms', cb.value));
+  formData.append('provider', document.getElementById('provider-select').value);
+
+  document.getElementById('result-box').style.display = 'none';
+  document.getElementById('hospital-section').style.display = 'none';
+  document.getElementById('loading-box').style.display = 'block';
+
+  try {
+    const res = await fetch('/triage/assess', { method: 'POST', body: formData });
+    const data = await res.json();
+    document.getElementById('loading-box').style.display = 'none';
+
+    if (data.error) { alert(data.error); return; }
+
+    const labels = { normal: 'Normal', monitor: 'Monitor Closely', emergency: 'Seek Emergency Care Now' };
+    const resultBox = document.getElementById('result-box');
+    resultBox.className = 'card triage-result ' + data.severity;
+
+    // Clean markdown from assessment text
+    const cleanText = data.assessment
+      .replace(/\*\*(.*?)\*\*/g, '$1')
+      .replace(/\*(.*?)\*/g, '$1')
+      .replace(/#{1,6}\s?/g, '')
+      .replace(/SEVERITY:\s*(normal|monitor|emergency)/gi, '')
+      .trim();
+
+    resultBox.innerHTML = `
+      <span class="severity-badge ${data.severity}">${labels[data.severity]}</span>
+      <div class="result-text" style="margin-top:.75rem;white-space:pre-wrap;line-height:1.7;">${cleanText}</div>
+      ${data.severity === 'emergency' ? `
+        <div style="margin-top:1rem;padding:.85rem 1rem;background:var(--red);color:white;border-radius:8px;font-weight:700;font-size:.95rem;text-align:center;">
+          Go to a hospital or call emergency services IMMEDIATELY
+        </div>` : ''}
+    `;
+    resultBox.style.display = 'block';
+
+    // Show hospital finder for emergency
+    if (data.severity === 'emergency') {
+      document.getElementById('hospital-section').style.display = 'block';
+    }
+
+    resultBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+  } catch (err) {
+    document.getElementById('loading-box').style.display = 'none';
+    alert('Something went wrong. Make sure Gemini AI is selected and try again.');
+  }
+}
+
+// ── Hospital Locator ──────────────────────────────────────────────────────────
+
+function findHospitals() {
+  const loadingEl = document.getElementById('hospital-loading');
+  const errorEl   = document.getElementById('hospital-error');
+  const listEl    = document.getElementById('hospital-list');
+  const btn       = document.getElementById('find-btn');
+
+  errorEl.style.display = 'none';
+  listEl.style.display  = 'none';
+  loadingEl.style.display = 'block';
+  btn.disabled = true;
+  btn.textContent = 'Locating...';
+
+  if (!navigator.geolocation) {
+    showHospitalError('Your browser does not support location services. Please open this page in Chrome or Firefox.');
+    return;
+  }
+
+  navigator.geolocation.getCurrentPosition(
+    pos => fetchHospitals(pos.coords.latitude, pos.coords.longitude),
+    err => {
+      let msg = 'Could not get your location. ';
+      if (err.code === 1) msg += 'Please allow location access when your browser asks for it, then try again.';
+      else if (err.code === 2) msg += 'Location unavailable. Please check that your device location is turned on.';
+      else msg += 'Location request timed out. Please try again.';
+      showHospitalError(msg);
+    },
+    { timeout: 15000, enableHighAccuracy: false }
+  );
+}
+
+function showHospitalError(msg) {
+  document.getElementById('hospital-loading').style.display = 'none';
+  const btn = document.getElementById('find-btn');
+  btn.disabled = false;
+  btn.textContent = 'Try Again';
+  const errorEl = document.getElementById('hospital-error');
+  errorEl.style.display = 'block';
+  errorEl.innerHTML = `<div style="padding:.75rem 1rem;background:var(--red-light);border:1px solid var(--red);border-radius:8px;font-size:.85rem;color:var(--red);">${msg}</div>`;
+}
+
+async function fetchHospitals(lat, lon) {
+  const loadingEl = document.getElementById('hospital-loading');
+  const listEl    = document.getElementById('hospital-list');
+  const itemsEl   = document.getElementById('hospital-items');
+  const btn       = document.getElementById('find-btn');
+
+  // Search radius: 10km
+  const radius = 10000;
+  const query = `[out:json][timeout:30];(node["amenity"="hospital"](around:${radius},${lat},${lon});way["amenity"="hospital"](around:${radius},${lat},${lon});node["amenity"="clinic"](around:${radius},${lat},${lon});way["amenity"="clinic"](around:${radius},${lat},${lon});node["healthcare"="hospital"](around:${radius},${lat},${lon}););out center 15;`;
+
+  try {
+    const res = await fetch('https://overpass-api.de/api/interpreter', {
+      method: 'POST',
+      body: query,
+      headers: { 'Content-Type': 'text/plain' }
+    });
+
+    if (!res.ok) throw new Error('Overpass API error');
+    const data = await res.json();
+
+    loadingEl.style.display = 'none';
+    btn.disabled = false;
+    btn.textContent = 'Refresh';
+
+    if (!data.elements || data.elements.length === 0) {
+      showHospitalError('No hospitals found within 10km of your location. Please call emergency services directly or ask someone to take you to the nearest hospital.');
+      return;
+    }
+
+    // Sort by distance
+    const results = data.elements
+      .map(el => {
+        const elLat = el.lat || el.center?.lat;
+        const elLon = el.lon || el.center?.lon;
+        const dist  = getDistanceKm(lat, lon, elLat, elLon);
+        return { ...el, elLat, elLon, dist };
+      })
+      .filter(el => el.elLat && el.elLon)
+      .sort((a, b) => a.dist - b.dist)
+      .slice(0, 8);
+
+    document.getElementById('hospital-subtitle').textContent =
+      `${results.length} hospital${results.length !== 1 ? 's' : ''} found within 10km of your location`;
+
+    itemsEl.innerHTML = '';
+    results.forEach((el, i) => {
+      const name    = el.tags?.name || 'Hospital / Clinic';
+      const type    = el.tags?.amenity === 'clinic' ? 'Clinic' : 'Hospital';
+      const street  = el.tags?.['addr:street'] || '';
+      const city    = el.tags?.['addr:city'] || el.tags?.['addr:suburb'] || '';
+      const address = [street, city].filter(Boolean).join(', ') || 'Address not available';
+      const phone   = el.tags?.phone || el.tags?.['contact:phone'] || '';
+      const distTxt = el.dist < 1
+        ? Math.round(el.dist * 1000) + 'm away'
+        : el.dist.toFixed(1) + 'km away';
+      const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${el.elLat},${el.elLon}`;
+
+      itemsEl.innerHTML += `
+        <div style="padding:.9rem 0;border-bottom:1px solid var(--border);display:flex;align-items:flex-start;gap:.75rem;">
+          <div style="background:var(--red-light);color:var(--red);border-radius:50%;width:34px;height:34px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:.85rem;flex-shrink:0;">${i+1}</div>
+          <div style="flex:1;min-width:0;">
+            <div style="font-weight:700;font-size:.92rem;">${name}</div>
+            <div style="font-size:.8rem;color:var(--muted);margin-top:.1rem;">${type} &bull; <strong style="color:var(--red);">${distTxt}</strong></div>
+            <div style="font-size:.8rem;color:var(--muted);margin-top:.1rem;">${address}</div>
+            ${phone ? `<div style="font-size:.8rem;color:var(--muted);margin-top:.1rem;">Tel: ${phone}</div>` : ''}
+          </div>
+          <a href="${mapsUrl}" target="_blank" rel="noopener"
+            style="background:var(--rose);color:white;border-radius:8px;padding:.45rem .85rem;font-size:.78rem;font-weight:700;white-space:nowrap;text-decoration:none;flex-shrink:0;display:inline-block;">
+            Directions
+          </a>
+        </div>`;
+    });
+
+    listEl.style.display = 'block';
+    document.getElementById('hospital-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+  } catch (err) {
+    showHospitalError('Could not load hospital data. Please check your internet connection and try again.');
+  }
+}
+
+function getDistanceKm(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat/2)**2 +
+    Math.cos(lat1*Math.PI/180) * Math.cos(lat2*Math.PI/180) * Math.sin(dLon/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+</script>
+{% endblock %}

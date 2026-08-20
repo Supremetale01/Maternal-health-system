@@ -1,0 +1,85 @@
+{% extends "layout.html" %}
+{% set active_page = 'profile' %}
+{% block title %}My Profile — MamaGuide{% endblock %}
+
+{% block content %}
+<h1 class="page-title">My Profile</h1>
+<p class="page-sub">Update your personal details and health information.</p>
+
+{% if success %}
+<div class="alert alert-success">{{ success }}</div>
+{% endif %}
+{% if error %}
+<div class="alert alert-error">{{ error }}</div>
+{% endif %}
+
+<form method="POST" action="/profile">
+  <div class="profile-grid">
+    <div class="card">
+      <div class="card-title">Personal Information</div>
+      <div class="form-group">
+        <label>Full Name</label>
+        <input type="text" name="full_name" value="{{ user.full_name }}" required />
+      </div>
+      <div class="form-group">
+        <label>Email Address</label>
+        <input type="email" value="{{ user.email }}" disabled style="background:var(--surface);cursor:not-allowed;" />
+        <small style="color:var(--muted);font-size:.78rem;">Email cannot be changed</small>
+      </div>
+      <div class="form-group">
+        <label>Age</label>
+        <input type="number" name="age" value="{{ user.age or '' }}" required min="14" max="60" />
+      </div>
+      <div class="form-group">
+        <label>New Password (leave blank to keep current)</label>
+        <input type="password" name="new_password" placeholder="Min. 6 characters" minlength="6" />
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Health Information</div>
+      <div class="form-group">
+        <label>Current Status</label>
+        <select name="is_postpartum" id="status-select" required onchange="toggleStatus(this.value)">
+          <option value="no" {% if user.is_postpartum == 'no' %}selected{% endif %}>Currently Pregnant</option>
+          <option value="yes" {% if user.is_postpartum == 'yes' %}selected{% endif %}>Postpartum (after birth)</option>
+        </select>
+      </div>
+
+      <div id="pregnancy-fields" style="display:{% if user.is_postpartum == 'no' %}block{% else %}none{% endif %}">
+        <div class="form-group">
+          <label>Pregnancy Week</label>
+          <input type="number" name="pregnancy_week" value="{{ user.pregnancy_week or '' }}" min="1" max="42" />
+        </div>
+      </div>
+
+      <div id="postpartum-fields" style="display:{% if user.is_postpartum == 'yes' %}block{% else %}none{% endif %}">
+        <div class="form-group">
+          <label>Birth Method</label>
+          <select name="birth_method">
+            <option value="">— Select —</option>
+            <option value="natural" {% if user.birth_method == 'natural' %}selected{% endif %}>Natural / Vaginal</option>
+            <option value="cesarean" {% if user.birth_method == 'cesarean' %}selected{% endif %}>Caesarean Section (C-Section)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label>Pre-existing Conditions</label>
+        <input type="text" name="pre_existing_conditions" value="{{ user.pre_existing_conditions or '' }}" placeholder="e.g. hypertension, diabetes" />
+      </div>
+    </div>
+  </div>
+
+  <div style="margin-top:1.25rem;">
+    <button type="submit" class="btn btn-primary" style="width:auto;padding:.8rem 2.5rem;">Save Changes</button>
+  </div>
+</form>
+
+<script>
+function toggleStatus(value) {
+  document.getElementById('pregnancy-fields').style.display = value === 'no' ? 'block' : 'none';
+  document.getElementById('postpartum-fields').style.display = value === 'yes' ? 'block' : 'none';
+}
+</script>
+{% endblock %}

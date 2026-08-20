@@ -1,0 +1,161 @@
+{% extends "layout.html" %}
+{% set active_page = 'chat' %}
+{% block title %}AI Guidance Chat — MamaGuide{% endblock %}
+
+{% block content %}
+<h1 class="page-title">AI Guidance Chat</h1>
+<p class="page-sub">Ask anything about your pregnancy, symptoms, nutrition, or newborn care.</p>
+
+<div class="chat-shell">
+  <!-- Session sidebar -->
+  <div class="chat-sidebar">
+    <div class="chat-sidebar-header">
+      <h3>Conversations</h3>
+      <form method="POST" action="/chat/new" style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.5rem;">
+        <select name="provider" style="flex:1;border:1.5px solid var(--border);border-radius:8px;padding:.4rem .6rem;font-size:.82rem;font-family:inherit;">
+          <option value="claude">Claude</option>
+          <option value="gemini">Gemini</option>
+        </select>
+        <button type="submit" class="btn btn-primary btn-sm" style="white-space:nowrap;">+ New</button>
+      </form>
+    </div>
+    <div class="session-list">
+      {% for s in sessions %}
+      <a href="/chat/{{ s.id }}" class="session-item {% if active_session and active_session.id == s.id %}active{% endif %}">
+        <span class="si-title">{{ s.title }}</span>
+        <span class="si-provider">{{ s.ai_provider }}</span>
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- Chat main -->
+  <div class="chat-main">
+    {% if active_session %}
+    <div class="chat-header">
+      <h2>{{ active_session.title }}</h2>
+      <div style="display:flex;align-items:center;gap:.75rem;">
+        <span class="provider-badge {{ active_session.ai_provider }}">{{ active_session.ai_provider }}</span>
+        <form method="POST" action="/chat/{{ active_session.id }}/delete" onsubmit="return confirm('Delete this conversation?')">
+          <button type="submit" class="btn btn-outline btn-sm" style="color:var(--red);border-color:var(--red);">Delete</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="chat-messages" id="chat-messages">
+      {% if not messages %}
+      <div class="chat-empty">
+        <div class="ce-icon" style="font-size:3rem;opacity:.4;">&#128172;</div>
+        <p>Send a message to start the conversation.</p>
+        <p style="font-size:.8rem;">MamaGuide is here to answer your health questions.</p>
+      </div>
+      {% endif %}
+      {% for m in messages %}
+      <div class="msg {{ m.role }}">
+        <div class="msg-avatar">
+          {% if m.role == 'user' %}{{ user.full_name[0].upper() }}{% else %}AI{% endif %}
+        </div>
+        <div class="msg-bubble">{{ m.content | replace('**', '') | replace('*', '') | replace('##', '') | replace('#', '') }}</div>
+      </div>
+      {% endfor %}
+    </div>
+
+    <div class="chat-input-area">
+      <textarea id="chat-input" placeholder="Type your message..." rows="1"></textarea>
+      <button class="send-btn" id="send-btn" onclick="sendMessage()">&#10148;</button>
+    </div>
+
+    {% else %}
+    <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--muted);text-align:center;gap:.5rem;padding:3rem;">
+      <div style="font-size:3rem;opacity:.4;">&#128172;</div>
+      <p>Select a conversation or start a new one.</p>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+{% if active_session %}
+<script>
+const SESSION_ID = {{ active_session.id }};
+const chatMessages = document.getElementById('chat-messages');
+const chatInput = document.getElementById('chat-input');
+const sendBtn = document.getElementById('send-btn');
+
+chatMessages.scrollTop = chatMessages.scrollHeight;
+
+chatInput.addEventListener('input', () => {
+  chatInput.style.height = 'auto';
+  chatInput.style.height = chatInput.scrollHeight + 'px';
+});
+
+chatInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    sendMessage();
+  }
+});
+
+async function sendMessage() {
+  const text = chatInput.value.trim();
+  if (!text) return;
+
+  appendMessage('user', text);
+  chatInput.value = '';
+  chatInput.style.height = 'auto';
+  sendBtn.disabled = true;
+
+  const typing = appendTyping();
+
+  try {
+    const formData = new FormData();
+    formData.append('message', text);
+
+    const res = await fetch(`/chat/${SESSION_ID}/send`, { method: 'POST', body: formData });
+    const data = await res.json();
+    typing.remove();
+    appendMessage('assistant', data.reply);
+  } catch (err) {
+    typing.remove();
+    appendMessage('assistant', 'Sorry, something went wrong. Please try again.');
+  } finally {
+    sendBtn.disabled = false;
+    chatInput.focus();
+  }
+}
+
+function formatMessage(text) {
+  return text
+    .replace(/\*\*\*(.*?)\*\*\*/g, '<strong><em>$1</em></strong>')
+    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*(.*?)\*/g, '<em>$1</em>')
+    .replace(/#{1,6}\s?(.*?)(\n|$)/g, '<strong>$1</strong><br>')
+    .replace(/`(.*?)`/g, '<code style="background:#f0f0f0;padding:1px 4px;border-radius:4px;font-size:.85em;">$1</code>')
+    .replace(/^\s*[-•]\s+(.+)/gm, '<span style="display:block;padding-left:.75rem;">• $1</span>')
+    .replace(/\n/g, '<br>');
+}
+
+function appendMessage(role, content) {
+  const empty = chatMessages.querySelector('.chat-empty');
+  if (empty) empty.remove();
+
+  const initial = role === 'user' ? '{{ user.full_name[0].upper() }}' : 'AI';
+  const div = document.createElement('div');
+  div.className = `msg ${role}`;
+  const formatted = role === 'assistant' ? formatMessage(content) : content.replace(/\n/g,'<br>');
+  div.innerHTML = `<div class="msg-avatar">${initial}</div><div class="msg-bubble">${formatted}</div>`;
+  chatMessages.appendChild(div);
+  chatMessages.scrollTop = chatMessages.scrollHeight;
+  return div;
+}
+
+function appendTyping() {
+  const div = document.createElement('div');
+  div.className = 'msg assistant';
+  div.innerHTML = `<div class="msg-avatar">AI</div><div class="msg-bubble"><div class="typing-indicator"><span></span><span></span><span></span></div></div>`;
+  chatMessages.appendChild(div);
+  chatMessages.scrollTop = chatMessages.scrollHeight;
+  return div;
+}
+</script>
+{% endif %}
+{% endblock %}

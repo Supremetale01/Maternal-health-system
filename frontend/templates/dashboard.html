@@ -1,0 +1,147 @@
+{% extends "layout.html" %}
+{% set active_page = 'dashboard' %}
+{% block title %}Dashboard — MamaGuide{% endblock %}
+
+{% block content %}
+<h1 class="page-title">Hello, {{ user.full_name.split()[0] }} </h1>
+<p class="page-sub">
+  {% if user.is_postpartum == 'yes' %}
+    Postpartum care — {{ user.birth_method or 'birth method not set' }} birth.
+  {% elif user.pregnancy_week %}
+    You are {{ user.pregnancy_week }} weeks pregnant. Here's your health overview.
+  {% else %}
+    Here's your health overview.
+  {% endif %}
+</p>
+
+<!-- Stats -->
+<div class="stats-grid">
+  <div class="stat-card">
+    <div class="stat-number">{{ total_chats }}</div>
+    <div class="stat-label">Chat Sessions</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-number">{{ total_triages }}</div>
+    <div class="stat-label">Triage Checks</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-number">
+      {% if user.is_postpartum == 'yes' %}PP{% elif user.pregnancy_week %}Wk {{ user.pregnancy_week }}{% else %}—{% endif %}
+    </div>
+    <div class="stat-label">Current Stage</div>
+  </div>
+</div>
+
+<!-- Quick actions -->
+<div class="quick-actions">
+  <a href="/chat" class="quick-card">
+    <span class="qc-icon"></span>
+    <span class="qc-title">AI Guidance Chat</span>
+    <span class="qc-desc">Ask health questions 24/7</span>
+  </a>
+  <a href="/triage" class="quick-card">
+    <span class="qc-icon"></span>
+    <span class="qc-title">Check Symptoms</span>
+    <span class="qc-desc">Assess how urgent symptoms are</span>
+  </a>
+  <a href="/wellness" class="quick-card">
+    <span class="qc-icon"></span>
+    <span class="qc-title">Nutrition & Wellness</span>
+    <span class="qc-desc">Articles and personalised tips</span>
+  </a>
+</div>
+
+<!-- Recent activity -->
+<div class="dashboard-grid">
+  <div class="card">
+    <div class="card-title">Recent Chats</div>
+    {% if recent_chats %}
+      {% for s in recent_chats %}
+      <a href="/chat/{{ s.id }}" style="display:flex;align-items:center;justify-content:space-between;padding:.6rem 0;border-bottom:1px solid var(--border);font-size:.88rem;color:var(--ink);">
+        <span>{{ s.title }}</span>
+        <span class="provider-badge {{ s.ai_provider }}">{{ s.ai_provider }}</span>
+      </a>
+      {% endfor %}
+      <a href="/chat" style="display:block;margin-top:.75rem;font-size:.85rem;color:var(--rose);font-weight:600;">View all chats →</a>
+    {% else %}
+      <p style="color:var(--muted);font-size:.9rem;">No chats yet. <a href="/chat" style="color:var(--rose);font-weight:600;">Start a conversation →</a></p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <div class="card-title">Recent Triage Checks</div>
+    {% if recent_triages %}
+      {% for r in recent_triages %}
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:.6rem 0;border-bottom:1px solid var(--border);">
+        <span style="font-size:.85rem;color:var(--muted);">{{ r.created_at.strftime('%d %b %Y') }}</span>
+        <span class="severity-badge {{ r.severity }}">{{ r.severity }}</span>
+      </div>
+      {% endfor %}
+      <a href="/triage" style="display:block;margin-top:.75rem;font-size:.85rem;color:var(--rose);font-weight:600;">View all checks →</a>
+    {% else %}
+      <p style="color:var(--muted);font-size:.9rem;">No triage checks yet. <a href="/triage" style="color:var(--rose);font-weight:600;">Check symptoms →</a></p>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Disclaimer -->
+<div style="margin-top:1.5rem;padding:1rem 1.25rem;background:var(--amber-light);border:1px solid #e5c07a;border-radius:10px;font-size:.82rem;color:#7a5c1e;line-height:1.6;">
+  <strong>⚠️ Important:</strong> MamaGuide is an AI-powered support tool and is <strong>not a substitute</strong> for professional medical advice, diagnosis, or treatment. Always consult a qualified doctor, midwife, or healthcare provider for medical concerns.
+</div>
+<!-- Daily Tip & Quote -->
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:1.25rem;margin-top:1.5rem;">
+
+  <div style="background:linear-gradient(135deg,#9B3E58,#C2607A);border-radius:14px;padding:1.5rem;color:white;">
+    <div style="font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;opacity:.8;margin-bottom:.75rem;">Today's Motivation</div>
+    <div id="daily-quote" style="font-family:'DM Serif Display',serif;font-size:1.05rem;line-height:1.6;"></div>
+    <div id="quote-author" style="margin-top:.75rem;font-size:.8rem;opacity:.75;"></div>
+  </div>
+
+  <div style="background:linear-gradient(135deg,#5C7A65,#7aaa87);border-radius:14px;padding:1.5rem;color:white;">
+    <div style="font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;opacity:.8;margin-bottom:.75rem;">Today's Health Tip</div>
+    <div id="daily-tip" style="font-size:.9rem;line-height:1.65;"></div>
+  </div>
+
+</div>
+
+<script>
+const QUOTES = [
+  { text: "You are stronger than you know and braver than you feel.", author: "Unknown" },
+  { text: "Every day is a new beginning. Take a deep breath and start again.", author: "Unknown" },
+  { text: "Your body is doing something incredible. Trust the process.", author: "Unknown" },
+  { text: "You are not alone on this journey. Every step forward matters.", author: "Unknown" },
+  { text: "Rest when you need to. Growth happens in stillness too.", author: "Unknown" },
+  { text: "You are enough, exactly as you are, right now.", author: "Unknown" },
+  { text: "Small acts of self-care are acts of great love.", author: "Unknown" },
+  { text: "A mother's love begins long before birth.", author: "Unknown" },
+  { text: "Be gentle with yourself. You are doing the best you can.", author: "Unknown" },
+  { text: "Your courage today is a gift to your child tomorrow.", author: "Unknown" },
+  { text: "Nourishing yourself is not selfish — it is necessary.", author: "Unknown" },
+  { text: "Every step brings you closer to the moment you have waited for.", author: "Unknown" },
+  { text: "You were made for this. One breath at a time.", author: "Unknown" },
+  { text: "Taking care of yourself is part of taking care of your baby.", author: "Unknown" },
+];
+
+const TIPS = [
+  "Drink at least 8 glasses of water today. Staying hydrated supports your baby and reduces fatigue.",
+  "Take a 10-minute walk. Gentle movement improves circulation and lifts your mood.",
+  "Eat ugwu or spinach today — rich in iron and folate, both vital during pregnancy.",
+  "Practice deep breathing for 5 minutes. Inhale 4 counts, hold 4, exhale 6.",
+  "Rest with your feet elevated for 20 minutes to reduce swelling in your legs.",
+  "Eat a protein-rich snack like boiled eggs or beans to keep your energy stable.",
+  "Sleep on your left side to improve blood flow to your baby.",
+  "Take your prenatal vitamins today. Folic acid and iron are especially important.",
+  "Notice your baby's movements. If you feel less than usual, contact your doctor.",
+  "Limit screen time before bed. Good sleep is one of the best things for you and your baby.",
+  "Add tomato or orange to your next meal — vitamin C helps absorb iron better.",
+  "Do 10 pelvic floor exercises today. Squeeze 5 seconds, release, repeat.",
+  "Reach out to someone you trust today. Emotional support matters as much as physical health.",
+  "Avoid standing too long. Shift your weight regularly and wear supportive footwear.",
+];
+
+const idx = new Date().getDate() + new Date().getMonth();
+document.getElementById('daily-quote').textContent = QUOTES[idx % QUOTES.length].text;
+document.getElementById('quote-author').textContent = '— ' + QUOTES[idx % QUOTES.length].author;
+document.getElementById('daily-tip').textContent = TIPS[idx % TIPS.length];
+</script>
+{% endblock %}
