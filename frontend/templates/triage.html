@@ -58,7 +58,7 @@
     <!-- Result -->
     <div id="result-box" style="display:none;" class="card"></div>
 
-    <!-- Hospital Finder — only shown on emergency -->
+    <!-- Hospital Finder -->
     <div id="hospital-section" style="display:none;margin-top:1.25rem;">
       <div class="card" style="border:2px solid var(--red);">
         <div style="display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:.75rem;margin-bottom:1rem;">
@@ -164,7 +164,6 @@ async function runTriage() {
     const resultBox = document.getElementById('result-box');
     resultBox.className = 'card triage-result ' + data.severity;
 
-    // Clean markdown from assessment text
     const cleanText = data.assessment
       .replace(/\*\*(.*?)\*\*/g, '$1')
       .replace(/\*(.*?)\*/g, '$1')
@@ -182,7 +181,6 @@ async function runTriage() {
     `;
     resultBox.style.display = 'block';
 
-    // Show hospital finder for emergency
     if (data.severity === 'emergency') {
       document.getElementById('hospital-section').style.display = 'block';
     }
@@ -210,20 +208,24 @@ function findHospitals() {
   btn.textContent = 'Locating...';
 
   if (!navigator.geolocation) {
-    showHospitalError('Your browser does not support location services. Please open this page in Chrome or Firefox.');
+    showHospitalError('Your browser does not support location services. Please open Google Maps and search for nearby hospitals.');
     return;
   }
 
   navigator.geolocation.getCurrentPosition(
     pos => fetchHospitals(pos.coords.latitude, pos.coords.longitude),
     err => {
-      let msg = 'Could not get your location. ';
-      if (err.code === 1) msg += 'Please allow location access when your browser asks for it, then try again.';
-      else if (err.code === 2) msg += 'Location unavailable. Please check that your device location is turned on.';
-      else msg += 'Location request timed out. Please try again.';
+      let msg = '';
+      if (err.code === 1) {
+        msg = 'Location permission was denied. Please click the lock icon in your browser address bar, allow Location, then try again.';
+      } else if (err.code === 2) {
+        msg = 'Could not detect your location. Please make sure your device location/GPS is turned on and try again.';
+      } else {
+        msg = 'Location request timed out. Please try again.';
+      }
       showHospitalError(msg);
     },
-    { timeout: 15000, enableHighAccuracy: false }
+    { timeout: 20000, enableHighAccuracy: false, maximumAge: 60000 }
   );
 }
 
@@ -234,7 +236,10 @@ function showHospitalError(msg) {
   btn.textContent = 'Try Again';
   const errorEl = document.getElementById('hospital-error');
   errorEl.style.display = 'block';
-  errorEl.innerHTML = `<div style="padding:.75rem 1rem;background:var(--red-light);border:1px solid var(--red);border-radius:8px;font-size:.85rem;color:var(--red);">${msg}</div>`;
+  errorEl.innerHTML = `
+    <div style="padding:.85rem 1rem;background:var(--red-light);border:1px solid var(--red);border-radius:8px;font-size:.85rem;color:var(--red);line-height:1.6;">
+      ${msg}
+    </div>`;
 }
 
 async function fetchHospitals(lat, lon) {
@@ -243,88 +248,121 @@ async function fetchHospitals(lat, lon) {
   const itemsEl   = document.getElementById('hospital-items');
   const btn       = document.getElementById('find-btn');
 
-  // Search radius: 10km
   const radius = 10000;
   const query = `[out:json][timeout:30];(node["amenity"="hospital"](around:${radius},${lat},${lon});way["amenity"="hospital"](around:${radius},${lat},${lon});node["amenity"="clinic"](around:${radius},${lat},${lon});way["amenity"="clinic"](around:${radius},${lat},${lon});node["healthcare"="hospital"](around:${radius},${lat},${lon}););out center 15;`;
 
-  try {
-    const res = await fetch('https://overpass-api.de/api/interpreter', {
-      method: 'POST',
-      body: query,
-      headers: { 'Content-Type': 'text/plain' }
-    });
+  const servers = [
+    'https://overpass-api.de/api/interpreter',
+    'https://overpass.kumi.systems/api/interpreter',
+    'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+  ];
 
-    if (!res.ok) throw new Error('Overpass API error');
-    const data = await res.json();
-
-    loadingEl.style.display = 'none';
-    btn.disabled = false;
-    btn.textContent = 'Refresh';
-
-    if (!data.elements || data.elements.length === 0) {
-      showHospitalError('No hospitals found within 10km of your location. Please call emergency services directly or ask someone to take you to the nearest hospital.');
-      return;
+  let data = null;
+  for (const server of servers) {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 20000);
+      const res = await fetch(server, {
+        method: 'POST',
+        body: query,
+        headers: { 'Content-Type': 'text/plain' },
+        signal: controller.signal
+      });
+      clearTimeout(timeout);
+      if (res.ok) {
+        data = await res.json();
+        if (data && data.elements) break;
+      }
+    } catch (e) {
+      continue;
     }
-
-    // Sort by distance
-    const results = data.elements
-      .map(el => {
-        const elLat = el.lat || el.center?.lat;
-        const elLon = el.lon || el.center?.lon;
-        const dist  = getDistanceKm(lat, lon, elLat, elLon);
-        return { ...el, elLat, elLon, dist };
-      })
-      .filter(el => el.elLat && el.elLon)
-      .sort((a, b) => a.dist - b.dist)
-      .slice(0, 8);
-
-    document.getElementById('hospital-subtitle').textContent =
-      `${results.length} hospital${results.length !== 1 ? 's' : ''} found within 10km of your location`;
-
-    itemsEl.innerHTML = '';
-    results.forEach((el, i) => {
-      const name    = el.tags?.name || 'Hospital / Clinic';
-      const type    = el.tags?.amenity === 'clinic' ? 'Clinic' : 'Hospital';
-      const street  = el.tags?.['addr:street'] || '';
-      const city    = el.tags?.['addr:city'] || el.tags?.['addr:suburb'] || '';
-      const address = [street, city].filter(Boolean).join(', ') || 'Address not available';
-      const phone   = el.tags?.phone || el.tags?.['contact:phone'] || '';
-      const distTxt = el.dist < 1
-        ? Math.round(el.dist * 1000) + 'm away'
-        : el.dist.toFixed(1) + 'km away';
-      const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${el.elLat},${el.elLon}`;
-
-      itemsEl.innerHTML += `
-        <div style="padding:.9rem 0;border-bottom:1px solid var(--border);display:flex;align-items:flex-start;gap:.75rem;">
-          <div style="background:var(--red-light);color:var(--red);border-radius:50%;width:34px;height:34px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:.85rem;flex-shrink:0;">${i+1}</div>
-          <div style="flex:1;min-width:0;">
-            <div style="font-weight:700;font-size:.92rem;">${name}</div>
-            <div style="font-size:.8rem;color:var(--muted);margin-top:.1rem;">${type} &bull; <strong style="color:var(--red);">${distTxt}</strong></div>
-            <div style="font-size:.8rem;color:var(--muted);margin-top:.1rem;">${address}</div>
-            ${phone ? `<div style="font-size:.8rem;color:var(--muted);margin-top:.1rem;">Tel: ${phone}</div>` : ''}
-          </div>
-          <a href="${mapsUrl}" target="_blank" rel="noopener"
-            style="background:var(--rose);color:white;border-radius:8px;padding:.45rem .85rem;font-size:.78rem;font-weight:700;white-space:nowrap;text-decoration:none;flex-shrink:0;display:inline-block;">
-            Directions
-          </a>
-        </div>`;
-    });
-
-    listEl.style.display = 'block';
-    document.getElementById('hospital-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
-
-  } catch (err) {
-    showHospitalError('Could not load hospital data. Please check your internet connection and try again.');
   }
+
+  loadingEl.style.display = 'none';
+  btn.disabled = false;
+  btn.textContent = 'Refresh';
+
+  // If all Overpass servers fail, fall back to Google Maps
+  if (!data || !data.elements || data.elements.length === 0) {
+    const mapsUrl = `https://www.google.com/maps/search/hospital/@${lat},${lon},14z`;
+    showHospitalError(`
+      Could not load hospital list automatically.
+      <br><br>
+      <a href="${mapsUrl}" target="_blank"
+        style="display:inline-block;background:var(--red);color:white;padding:.6rem 1.2rem;border-radius:8px;font-weight:700;text-decoration:none;font-size:.9rem;">
+        Open Nearest Hospitals on Google Maps
+      </a>
+    `);
+    return;
+  }
+
+  const results = data.elements
+    .map(el => {
+      const elLat = el.lat || el.center?.lat;
+      const elLon = el.lon || el.center?.lon;
+      const dist  = getDistanceKm(lat, lon, elLat, elLon);
+      return { ...el, elLat, elLon, dist };
+    })
+    .filter(el => el.elLat && el.elLon)
+    .sort((a, b) => a.dist - b.dist)
+    .slice(0, 8);
+
+  if (results.length === 0) {
+    const mapsUrl = `https://www.google.com/maps/search/hospital/@${lat},${lon},14z`;
+    showHospitalError(`
+      No hospitals found within 10km.
+      <br><br>
+      <a href="${mapsUrl}" target="_blank"
+        style="display:inline-block;background:var(--red);color:white;padding:.6rem 1.2rem;border-radius:8px;font-weight:700;text-decoration:none;font-size:.9rem;">
+        Search for Hospitals on Google Maps
+      </a>
+    `);
+    return;
+  }
+
+  document.getElementById('hospital-subtitle').textContent =
+    `${results.length} hospital${results.length !== 1 ? 's' : ''} found within 10km of your current location`;
+
+  itemsEl.innerHTML = '';
+  results.forEach((el, i) => {
+    const name    = el.tags?.name || 'Hospital / Clinic';
+    const type    = el.tags?.amenity === 'clinic' ? 'Clinic' : 'Hospital';
+    const street  = el.tags?.['addr:street'] || '';
+    const city    = el.tags?.['addr:city'] || el.tags?.['addr:suburb'] || '';
+    const address = [street, city].filter(Boolean).join(', ') || 'Address not available';
+    const phone   = el.tags?.phone || el.tags?.['contact:phone'] || '';
+    const distTxt = el.dist < 1
+      ? Math.round(el.dist * 1000) + 'm away'
+      : el.dist.toFixed(1) + 'km away';
+    const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${el.elLat},${el.elLon}`;
+
+    itemsEl.innerHTML += `
+      <div style="padding:.9rem 0;border-bottom:1px solid var(--border);display:flex;align-items:flex-start;gap:.75rem;">
+        <div style="background:var(--red-light);color:var(--red);border-radius:50%;width:34px;height:34px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:.85rem;flex-shrink:0;">${i + 1}</div>
+        <div style="flex:1;min-width:0;">
+          <div style="font-weight:700;font-size:.92rem;">${name}</div>
+          <div style="font-size:.8rem;color:var(--muted);margin-top:.1rem;">${type} &bull; <strong style="color:var(--red);">${distTxt}</strong></div>
+          <div style="font-size:.8rem;color:var(--muted);margin-top:.1rem;">${address}</div>
+          ${phone ? `<div style="font-size:.8rem;color:var(--muted);margin-top:.1rem;">Tel: ${phone}</div>` : ''}
+        </div>
+        <a href="${mapsUrl}" target="_blank" rel="noopener"
+          style="background:var(--rose);color:white;border-radius:8px;padding:.45rem .85rem;font-size:.78rem;font-weight:700;white-space:nowrap;text-decoration:none;flex-shrink:0;display:inline-block;">
+          Directions
+        </a>
+      </div>`;
+  });
+
+  listEl.style.display = 'block';
+  document.getElementById('hospital-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 function getDistanceKm(lat1, lon1, lat2, lon2) {
   const R = 6371;
   const dLat = (lat2 - lat1) * Math.PI / 180;
   const dLon = (lon2 - lon1) * Math.PI / 180;
-  const a = Math.sin(dLat/2)**2 +
-    Math.cos(lat1*Math.PI/180) * Math.cos(lat2*Math.PI/180) * Math.sin(dLon/2)**2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+  const a = Math.sin(dLat / 2) ** 2 +
+    Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 </script>
 {% endblock %}
