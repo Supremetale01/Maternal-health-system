@@ -79,6 +79,15 @@
 
         <div id="hospital-error" style="display:none;"></div>
 
+<!-- Always visible Google Maps fallback -->
+<div id="maps-fallback" style="display:none;margin-top:.75rem;padding:.85rem 1rem;background:var(--amber-light);border:1px solid #e5c07a;border-radius:8px;">
+  <div style="font-size:.85rem;color:#7a5c1e;margin-bottom:.5rem;">Can't detect your location? Use Google Maps instead:</div>
+  <a id="maps-fallback-link" href="https://www.google.com/maps/search/hospital+near+me" target="_blank"
+    style="display:inline-block;background:#E5973A;color:white;padding:.5rem 1.1rem;border-radius:8px;font-weight:700;font-size:.85rem;text-decoration:none;">
+    Find Hospitals on Google Maps
+  </a>
+</div>
+
         <div id="hospital-list" style="display:none;">
           <div style="font-size:.82rem;color:var(--muted);margin-bottom:.75rem;" id="hospital-subtitle"></div>
           <div id="hospital-items"></div>
@@ -182,8 +191,9 @@ async function runTriage() {
     resultBox.style.display = 'block';
 
     if (data.severity === 'emergency') {
-      document.getElementById('hospital-section').style.display = 'block';
-    }
+  document.getElementById('hospital-section').style.display = 'block';
+  document.getElementById('maps-fallback').style.display = 'block';
+}
 
     resultBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
@@ -240,6 +250,7 @@ function showHospitalError(msg) {
     <div style="padding:.85rem 1rem;background:var(--red-light);border:1px solid var(--red);border-radius:8px;font-size:.85rem;color:var(--red);line-height:1.6;">
       ${msg}
     </div>`;
+  document.getElementById('maps-fallback').style.display = 'block';
 }
 
 async function fetchHospitals(lat, lon) {
